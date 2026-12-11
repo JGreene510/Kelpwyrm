@@ -71,7 +71,6 @@ canvas {
 .hint b { color: var(--fg); font-weight: normal; }
 .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .btn { font: inherit; font-size: 8px; color: var(--dim); background: none; border: 1px solid var(--line); padding: 10px 10px; cursor: pointer; }
-#bomb { color: #ff8a7a; border-color: #6b2a2a; min-width: 74px; }
 .btn:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 
 /* narrow desktop windows */
@@ -109,9 +108,8 @@ canvas {
 <div id="app">
   <div id="stage"><div id="bezel"><canvas id="c" width="224" height="288" aria-label="Kelpwyrm game screen" role="img"></canvas></div></div>
   <div id="controls">
-    <p class="hint desk"><b>MOUSE</b> hold click to fire &middot; <b>ARROWS</b> / <b>WASD</b> move + <b>SPACE</b> fire<br><b>B</b> or <b>RIGHT CLICK</b> smart bomb &middot; <b>P</b> pause &middot; <b>M</b> music<br><b>PAD</b> stick / D-pad + <b>A</b> fire &middot; <b>X</b> bomb &middot; <b>START</b> pause</p>
+    <p class="hint desk"><b>MOUSE</b> hold click to fire &middot; <b>ARROWS</b> / <b>WASD</b> move + <b>SPACE</b> fire<br><b>P</b> pause &middot; <b>M</b> music &middot; <b>N</b> sound<br><b>PAD</b> stick / D-pad + <b>A</b> fire &middot; <b>START</b> pause</p>
     <div class="row">
-      <button id="bomb" class="btn" aria-label="Smart bomb">BOMB 1</button>
       <button id="pause" class="btn">PAUSE</button>
       <button id="music" class="btn" aria-pressed="true">MUSIC ON</button>
       <button id="mute" class="btn" aria-pressed="false">SFX ON</button>
@@ -201,17 +199,31 @@ const sfx = {
   life() { [784, 988, 1175, 1568].forEach((f, i) => tone(f, f, 0.12, "triangle", 0.07, i * 0.09)); },
   stage() { [330, 392, 494, 659].forEach((f, i) => tone(f, f, 0.14, "square", 0.04, i * 0.12)); },
   perfect() { [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, f, 0.12, "square", 0.05, i * 0.08)); },
-  bomb() { noise(1.1, 0.3, 3000); tone(90, 30, 0.9, "sawtooth", 0.12); tone(1400, 120, 0.7, "square", 0.05); },
   shield() { tone(900, 200, 0.18, "triangle", 0.08); noise(0.15, 0.08, 4000); }
 };
 
-/* ---------- music: a small step sequencer, scheduled just ahead of the audio clock ---------- */
+/* ---------- music: original, written for this game ----------
+   A small step sequencer scheduled just ahead of the audio clock. Three eight-bar tunes, one per
+   wave (cycling), each a bouncy swung oom-pah: tuba bass on beats 1 and 3, chord stabs on 2 and 4,
+   a plucky staccato lead, and a snare and shaker on top. Later waves add a marimba and "boing"
+   slides, run faster, and every third wave the whole tune climbs a semitone. */
 let musicOn = true, mg = null, mTimer = null, mMode = null, mStep = 0, mNext = 0;
 const mf = m => 440 * Math.pow(2, (m - 69) / 12);
-const PROG = [{ root: 45, arp: [69, 72, 76, 81] }, { root: 41, arp: [65, 69, 72, 77] }, { root: 48, arp: [67, 72, 76, 79] }, { root: 43, arp: [67, 71, 74, 79] }];
-const PROG_CH = [{ root: 48, arp: [72, 76, 79, 84] }, { root: 43, arp: [67, 71, 74, 79] }, { root: 45, arp: [69, 72, 76, 81] }, { root: 41, arp: [65, 69, 72, 77] }];
-const ARP = [0, 1, 2, 3, 2, 1, 2, 3, 0, 1, 2, 3, 2, 1, 3, 2];
-const LEAD = [76, 0, 79, 0, 81, 0, 79, 76, 77, 0, 81, 0, 84, 0, 81, 77, 79, 0, 76, 0, 79, 0, 84, 79, 79, 0, 83, 0, 86, 0, 83, 79];
+// pc = tonic pitch class, ch = [root offset, quality] per bar, mel = lead as eighth-note slots:
+// numbers are semitones above the tonic, "." rest, "_" hold the previous note
+const TUNES = [
+  { pc: 0, bpm: 132, ch: [[0, "M"], [0, "M"], [5, "M"], [7, "M"], [0, "M"], [9, "m"], [5, "M"], [7, "M"]],   // C major: "Harbour Hop"
+    mel: ["4 . 7 4 . 9 7 .", "12 . 9 7 . 4 7 .", "9 . 12 9 . 5 9 .", "11 . 7 11 . 14 11 _", "4 . 7 4 . 12 9 .", "9 . 12 9 . 4 9 .", "5 . 9 12 . 9 5 .", "14 . 11 7 . 5 2 ."] },
+  { pc: 5, bpm: 144, ch: [[0, "M"], [0, "M"], [7, "M"], [0, "M"], [5, "M"], [0, "M"], [7, "M"], [0, "M"]],   // F major: "Carousel Polka"
+    mel: ["7 7 . 4 . 7 12 .", "12 . 9 . 7 . 4 .", "14 . 11 7 . 11 14 .", "12 . 7 4 . 0 . .", "9 . 12 . 17 . 12 9", "7 . 4 7 . 12 7 .", "11 14 . 11 . 7 11 .", "12 . 7 . 4 . 0 ."] },
+  { pc: 9, bpm: 126, ch: [[0, "m"], [0, "m"], [5, "m"], [0, "m"], [0, "m"], [5, "m"], [7, "M"], [0, "m"]],   // A minor: "Sneaky Shrimp"
+    mel: ["0 . 3 0 . 7 . 3", "12 . 10 . 7 . 3 .", "5 . 8 5 . 12 . 8", "7 . 3 0 . 3 7 .", "0 3 . 7 . 12 . 7", "12 . 8 5 . 8 12 .", "11 . 14 . 11 7 . 11", "12 . 7 3 . 0 . ."] }
+];
+for (const T of TUNES) T.ev = T.mel.map(bar => {
+  const ev = new Array(8).fill(null); let last = -1;
+  bar.split(" ").forEach((tok, i) => { if (tok === ".") last = -1; else if (tok === "_") { if (last >= 0) ev[last].len++; } else { ev[i] = { semi: +tok, len: 1 }; last = i; } });
+  return ev;
+});
 function musicStart() {
   if (mTimer || !ac) return;
   mg = ac.createGain(); mg.gain.value = 0.4; mg.connect(ac.destination);
@@ -228,50 +240,60 @@ function mtone(m, t0, dur, type, vol, cut) {
   if (cut) { const f = ac.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = cut; o.connect(f).connect(g); } else o.connect(g);
   g.connect(mg); o.start(t0); o.stop(t0 + dur + 0.03);
 }
+function mbend(m0, m1, t0, dur, vol) { // a cartoon "boing": a sine that swoops up
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = "sine"; o.frequency.setValueAtTime(mf(m0), t0); o.frequency.exponentialRampToValueAtTime(mf(m1), t0 + dur * 0.7);
+  g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(vol, t0 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.connect(g).connect(mg); o.start(t0); o.stop(t0 + dur + 0.03);
+}
 function mnoise(t0, dur, vol, type, freq) {
   const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
   s.buffer = noiseBuf; f.type = type; f.frequency.value = freq;
   g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
   s.connect(f).connect(g).connect(mg); s.start(t0, Math.random() * 0.5); s.stop(t0 + dur + 0.02);
 }
-function kick(t0) {
+function kick(t0, v) {
   const o = ac.createOscillator(), g = ac.createGain();
-  o.frequency.setValueAtTime(160, t0); o.frequency.exponentialRampToValueAtTime(42, t0 + 0.12);
-  g.gain.setValueAtTime(0.95, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.18);
-  o.connect(g).connect(mg); o.start(t0); o.stop(t0 + 0.2);
+  o.frequency.setValueAtTime(150, t0); o.frequency.exponentialRampToValueAtTime(45, t0 + 0.1);
+  g.gain.setValueAtTime(v, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.15);
+  o.connect(g).connect(mg); o.start(t0); o.stop(t0 + 0.17);
 }
 function musicMode() {
   if (!musicOn || paused) return null;
   if (state === "title") return "title";
   if (state === "over") return null;
-  return chal ? "chal" : "play";
+  return "play";
 }
 function musicTick() {
   if (!ac || ac.state !== "running") return;
-  const mode = musicMode();
-  if (mode !== mMode) { mMode = mode; mStep = 0; mNext = ac.currentTime + 0.08; }
+  const mode = musicMode(), key = mode ? mode + ":" + stage : null; // a new wave starts its tune from the top
+  if (key !== mMode) { mMode = key; mStep = 0; mNext = ac.currentTime + 0.08; }
   if (!mode) return;
   if (mNext < ac.currentTime - 0.2) mNext = ac.currentTime + 0.05;
-  const bpm = mode === "title" ? 118 : mode === "chal" ? 152 : 126 + Math.min(stage, 12) * 3, spd = 60 / bpm / 4;
-  while (mNext < ac.currentTime + 0.14) { musicStep(mStep, mNext, mode, spd); mStep = (mStep + 1) & 63; mNext += spd; }
+  const bpm = mode === "title" ? 112 : TUNES[(stage - 1) % 3].bpm + Math.min(stage, 12) * 2, spd = 60 / bpm / 4;
+  while (mNext < ac.currentTime + 0.14) { musicStep(mStep, mNext, mode, spd); mStep = (mStep + 1) % 128; mNext += spd; }
 }
 function musicStep(step, t0, mode, spd) {
-  const bar = step >> 4, s = step & 15, ch = (mode === "chal" ? PROG_CH : PROG)[bar];
-  const lvl = mode === "title" ? 3 : mode === "chal" ? 3 : Math.min(3, stage);
-  if (s % 4 === 0) kick(t0);
-  if (s % 2 === 0) mtone(ch.root + (s === 6 || s === 14 ? 12 : 0), t0, spd * 1.7, "sawtooth", 0.3, 420 + lvl * 140);
-  mtone(ch.arp[ARP[s]] + (mode === "chal" && bar & 1 ? 12 : 0), t0, spd * 1.3, "square", 0.065, 2600);
-  if (lvl >= 2 && (s === 4 || s === 12)) { mnoise(t0, 0.14, 0.4, "bandpass", 1900); mtone(55, t0, 0.07, "triangle", 0.2); }
-  if (lvl >= 1 && s % 4 === 2) mnoise(t0, 0.07, 0.14, "highpass", 7000);
-  if (lvl >= 3 && s % 2 === 1) mnoise(t0, 0.03, 0.07, "highpass", 8500);
-  if (lvl >= 3 && mode !== "chal" && s % 2 === 0) { const n = LEAD[bar * 8 + (s >> 1)]; if (n) mtone(n, t0, spd * 3.2, "triangle", 0.16); }
+  const title = mode === "title", T = title ? TUNES[0] : TUNES[(stage - 1) % 3];
+  const pc = T.pc + (title ? 0 : Math.min(4, Math.floor((stage - 1) / 3)));
+  const bar = step >> 4, s = step & 15, ch = T.ch[bar], lvl = title ? 0 : Math.min(3, stage);
+  const sw = s % 4 === 2 ? spd * 0.62 : 0;              // swing: off-beat eighths land late
+  const rp = (pc + ch[0]) % 12, third = ch[1] === "M" ? 4 : 3;
+  if (s === 0) mtone(36 + rp, t0, spd * 3, "square", 0.2, 600);       // oom
+  if (s === 8) mtone(43 + rp, t0, spd * 3, "square", 0.17, 600);
+  if (s === 4 || s === 12) { mtone(60 + rp + third, t0, spd * 1.6, "square", 0.045, 1800); mtone(67 + rp, t0, spd * 1.6, "square", 0.045, 1800); } // pah
+  if (s === 0 || s === 8) kick(t0, 0.6);
+  if (s === 4 || s === 12) mnoise(t0, 0.09, 0.26, "bandpass", 1900);
+  if (s % 4 === 2) mnoise(t0 + sw, 0.035, 0.08, "highpass", 8000);
+  if (s % 2 === 0) { const e = T.ev[bar][s >> 1]; if (e) { const m = 60 + pc + e.semi; mtone(m, t0 + sw, spd * 2 * e.len * 0.62, "square", 0.085, 2600); if (lvl >= 3) mtone(m - 12, t0 + sw, spd * 2 * e.len * 0.5, "triangle", 0.07); } }
+  if (lvl >= 2 && s % 4 === 2) mtone(72 + rp + [0, third, 7][(bar + (s >> 2)) % 3], t0 + sw, spd * 1.2, "sine", 0.09); // marimba
+  if (lvl >= 2 && s === 12 && (bar & 3) === 3) mbend(60 + pc + 7, 60 + pc + 19, t0, spd * 3.5, 0.13);                // boing
 }
 
 /* ---------- input ---------- */
 const keys = {}, touch = { l: false, r: false, f: false };
 const pad = { x: 0, y: 0, f: false }; // controller state, refreshed every frame by pollPad()
 let padActive = false;           // a controller has been used more recently than a touch
-let bombReq = false, bombFlash = 0;
 let fireBuf = 0; // remembers a tap for a moment so quick taps are never lost between frames
 addEventListener("keydown", e => {
   if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space"].includes(e.code)) e.preventDefault();
@@ -280,7 +302,6 @@ addEventListener("keydown", e => {
   if (e.code === "KeyP" && !e.repeat && (state === "play" || state === "card" || state === "clear")) paused = !paused;
   if (e.code === "KeyM" && !e.repeat) toggleMusic();
   if (e.code === "KeyN" && !e.repeat) toggleMute();
-  if (!e.repeat && ["KeyB", "KeyX", "ShiftLeft", "ShiftRight"].includes(e.code)) bombReq = true;
 });
 addEventListener("keyup", e => { keys[e.code] = false; });
 addEventListener("blur", () => { if (state === "play") paused = true; for (const k in keys) keys[k] = false; });
@@ -290,16 +311,16 @@ const fireK = () => keys.Space || keys.KeyZ || keys.Enter || touch.f || pad.f;
 const goU = () => keys.ArrowUp || keys.KeyW, goD = () => keys.ArrowDown || keys.KeyS;
 
 /* Controller (Gamepad API). Standard layout: left stick or D-pad moves; A / RB / RT fire;
-   B / X / Y / LB / LT drop a smart bomb; Start pauses (A resumes); Back toggles music.
+   Start pauses (A resumes); Back toggles music.
    Polled once per frame and merged across every connected pad. Buttons act on the press,
    not the hold, except fire. Non-standard pads still get axis 0 and buttons 0-3 / 9. */
-const PAD_FIRE = [0, 5, 7], PAD_BOMB = [1, 2, 3, 4, 6], PAD_DEAD = 0.2;
+const PAD_FIRE = [0, 5, 7], PAD_DEAD = 0.2;
 const padPrev = {};
 function pollPad() {
   let pads = [];
   try { pads = navigator.getGamepads ? Array.from(navigator.getGamepads()) : []; } catch (_) {}
   let x = 0, y = 0, any = false;
-  const now = { fire: false, bomb: false, pause: false, music: false };
+  const now = { fire: false, pause: false, music: false };
   for (const g of pads) {
     if (!g || !g.connected) continue;
     const b = i => !!(g.buttons[i] && g.buttons[i].pressed);
@@ -308,7 +329,6 @@ function pollPad() {
     const ay = g.axes[1] || 0;
     y += (Math.abs(ay) < PAD_DEAD ? 0 : Math.sign(ay) * (Math.abs(ay) - PAD_DEAD) / (1 - PAD_DEAD)) + (b(13) ? 1 : 0) - (b(12) ? 1 : 0);
     if (PAD_FIRE.some(b)) now.fire = true;
-    if (PAD_BOMB.some(b)) now.bomb = true;
     if (b(9)) now.pause = true;
     if (b(8)) now.music = true;
   }
@@ -318,7 +338,6 @@ function pollPad() {
     if (!edge) continue;
     padActive = true; audioInit();
     if (k === "fire") { if (paused) paused = false; else fireBuf = 0.14; }
-    else if (k === "bomb") { if (!paused) bombReq = true; }
     else if (k === "pause") { if (canPause()) paused = !paused; else if (paused) paused = false; }
     else if (k === "music") toggleMusic();
   }
@@ -333,11 +352,11 @@ addEventListener("gamepaddisconnected", () => { padActive = false; });
 
 /* Pointer steering. Mouse: the ship follows the cursor inside its zone, hold the button to fire.
    Touch: drag anywhere to slide the ship in both directions (relative, so your finger never
-   covers it); it auto-fires while a finger is down, a second finger drops a surge. */
+   covers it); it auto-fires while a finger is down. */
 let aim = null, drag = null; // aim = {x, y} the ship is heading for
 const gameX = e => { const r = cv.getBoundingClientRect(); return (e.clientX - r.left) / r.width * W; };
 const gameY = e => { const r = cv.getBoundingClientRect(); return (e.clientY - r.top) / r.height * H; };
-const ZP = { x: 196, y: 1, w: 26, h: 26 }, ZB = { x: 160, y: 1, w: 34, h: 26 }; // on-screen pause and bomb buttons
+const ZP = { x: 196, y: 1, w: 26, h: 26 }; // on-screen pause button
 const inZone = (z, x, y) => x >= z.x - 3 && x <= z.x + z.w + 3 && y >= z.y - 3 && y <= z.y + z.h + 3;
 const canPause = () => state === "play" || state === "card" || state === "clear";
 cv.addEventListener("pointerdown", e => {
@@ -346,12 +365,11 @@ cv.addEventListener("pointerdown", e => {
   const gx = gameX(e), gy = gameY(e);
   if (canPause() && inZone(ZP, gx, gy)) { paused = !paused; return; }
   if (paused) { paused = false; return; }
-  if (state === "play" && inZone(ZB, gx, gy)) { bombReq = true; return; }
   try { cv.setPointerCapture(e.pointerId); } catch (_) {}
   if (e.pointerType === "mouse") {
-    if (e.button === 2) { bombReq = true; return; }
+    if (e.button === 2) return;
     touch.f = true; fireBuf = 0.14; aim = { x: gx, y: gy };
-  } else if (drag) { bombReq = true; }
+  } else if (drag) { /* extra fingers are ignored */ }
   else { drag = { id: e.pointerId, fx: gx, fy: gy, sx: P.x, sy: P.y }; aim = { x: P.x, y: P.y }; touch.f = true; fireBuf = 0.14; }
 });
 cv.addEventListener("pointermove", e => {
@@ -367,8 +385,7 @@ cv.addEventListener("pointercancel", release);
 cv.addEventListener("contextmenu", e => e.preventDefault());
 const pauseBtn = document.getElementById("pause");
 pauseBtn.addEventListener("click", () => { audioInit(); if (state === "play" || state === "card" || state === "clear") paused = !paused; });
-const bombBtn = document.getElementById("bomb"), musicBtn = document.getElementById("music");
-bombBtn.addEventListener("click", () => { audioInit(); bombReq = true; });
+const musicBtn = document.getElementById("music");
 const muteBtn = document.getElementById("mute");
 function toggleMute() { muted = !muted; muteBtn.textContent = muted ? "SFX OFF" : "SFX ON"; muteBtn.setAttribute("aria-pressed", String(muted)); }
 function toggleMusic() { musicOn = !musicOn; musicBtn.textContent = musicOn ? "MUSIC ON" : "MUSIC OFF"; musicBtn.setAttribute("aria-pressed", String(musicOn)); }
@@ -384,10 +401,27 @@ let ROWS = 36, ZR = 28, kelp = new Uint8Array(COLS * 80);
 let state = "title", paused = false, t = 0, chal = false;
 let score = 0, hi = 0, lives = 3, stage = 1, nextLife = 12000, stateT = 0, shots = 0, hitsN = 0, fireCd = 0;
 let segs = [], pb = [], foes = [], parts = [], pops = [], spawns = [], stageT = 0, foeT = 8, tickT = 0;
-const P = { x: 112, y: 262, alive: true, inv: 0, respawn: 0, bombs: 1 };
+const P = { x: 112, y: 262, alive: true, inv: 0, respawn: 0 };
 try { hi = +localStorage.getItem("kelpwyrm-hi") || 0; } catch (e) {}
 const mkStar = () => ({ x: Math.random() * W, y: Math.random() * H, z: 1 + Math.floor(Math.random() * 3), p: Math.random() * 6 });
 const stars = []; // drifting bubbles
+/* Each wave has its own water: background gradient (top, bottom) and bubble shades. The kelp stays
+   green and orange on every theme so the field is always readable. Themes crossfade over ~1.2s. */
+const THEMES = [
+  { a: "#04222a", b: "#03100f", bub: ["#1d4f4d", "#2f7f78", "#5fbfb0"] },  // teal deep
+  { a: "#1c1048", b: "#0a0620", bub: ["#2e2470", "#4b3da8", "#8a7bff"] },  // twilight indigo
+  { a: "#3d0f3f", b: "#16051a", bub: ["#5a1f5c", "#8a2f8c", "#d46bd8"] },  // magenta reef
+  { a: "#4a2a0c", b: "#1c0e05", bub: ["#6a4018", "#a8651f", "#ffb15e"] },  // amber dusk
+  { a: "#06306e", b: "#031226", bub: ["#124a96", "#2a76d4", "#7fc0ff"] },  // open ocean
+  { a: "#44101c", b: "#18050a", bub: ["#6e1c2c", "#a8324a", "#ff7a90"] },  // crimson abyss
+  { a: "#0f4452", b: "#06181f", bub: ["#1d6a7c", "#3fa0b8", "#a0ecff"] },  // glacier
+  { a: "#2c1052", b: "#10061f", bub: ["#4a2486", "#7a44c4", "#c49cff"] }   // violet trench
+];
+let themeFrom = 0, themeTo = 0, themeK = 1;
+const hx = h => [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16));
+const mixc = (a, b, k) => { const x = hx(a), y = hx(b); return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * k).toString(16).padStart(2, "0")).join(""); };
+function setTheme(i, instant) { themeFrom = instant ? i % THEMES.length : themeTo; themeTo = i % THEMES.length; themeK = instant ? 1 : 0; }
+const tcol = key => mixc(THEMES[themeFrom][key], THEMES[themeTo][key], themeK);
 const cl = (v, a, b) => Math.max(a, Math.min(b, v));
 const zy0 = () => ZR * C + 4;
 function fitZone() { // called by layout() whenever the screen shape changes
@@ -399,7 +433,7 @@ function fitZone() { // called by layout() whenever the screen shape changes
 const mkSeg = (c, r, dir, ahead) => ({ c, r, pc: c, pr: r, dir, vy: 1, ahead, x: c * C, y: r * C });
 const addScore = n => {
   score += n;
-  if (score >= nextLife) { lives = Math.min(9, lives + 1); P.bombs = Math.min(3, P.bombs + 1); nextLife += 12000; sfx.life(); pops.push({ x: 112, y: Math.round(H / 2) - 40, s: "EXTRA SHIP", life: 1.6 }); }
+  if (score >= nextLife) { lives = Math.min(9, lives + 1); nextLife += 12000; sfx.life(); pops.push({ x: 112, y: Math.round(H / 2) - 40, s: "EXTRA SHIP", life: 1.6 }); }
   if (score > hi) hi = score;
 };
 function burst(x, y, color, n = 14, speed = 70) {
@@ -407,9 +441,9 @@ function burst(x, y, color, n = 14, speed = 70) {
 }
 function startGame() {
   score = 0; lives = 3; stage = 1; nextLife = 12000; shots = 0; hitsN = 0;
-  P.x = 112; P.y = PY; P.alive = true; P.inv = 0; P.respawn = 0; P.bombs = 1; bombFlash = 0;
+  P.x = 112; P.y = PY; P.alive = true; P.inv = 0; P.respawn = 0;
   segs = []; pb = []; foes = []; parts = []; kelp.fill(0);
-  state = "card"; stateT = 2.2; sfx.stage();
+  setTheme(0, true); state = "card"; stateT = 2.2; sfx.stage();
 }
 function beginWave() {
   if (stage === 1) { for (let r = 4; r < ZR - 1; r++) for (let c = 0; c < COLS; c++) if (Math.random() < 0.11) kelp[r * COLS + c] = 4; }
@@ -446,33 +480,26 @@ function killFoe(f) {
   foes.splice(foes.indexOf(f), 1); const pts = f.k === "crab" ? 300 : 200;
   burst(f.x, f.y, f.k === "crab" ? "#ff6b5e" : "#c07bff", 16, 80); sfx.boom(); addScore(pts); pops.push({ x: f.x, y: f.y - 6, s: String(pts), life: 0.7 });
 }
-function doBomb() { // surge: wipes the creatures and every wyrm segment in the lower field
-  P.bombs--; bombFlash = 0.7; sfx.bomb(); duck(1.4); rumble(500, 0.8, 0.8);
-  for (const s of segs.slice()) if (s.y >= (ZR - 6) * C) killSeg(s, true);
-  for (const f of foes.slice()) killFoe(f);
-}
 function hurtPlayer() {
   if (!P.alive || P.inv > 0) return;
   P.alive = false; lives--; rumble(400, 1, 0.6); burst(P.x, P.y, "#e6fff5", 30, 110); burst(P.x, P.y, "#3fd0ff", 20, 70); sfx.die(); duck(1.8);
   P.respawn = 1.9; if (lives <= 0) stateT = 2.4;
 }
 function update(dt) {
-  t += dt;
+  t += dt; themeK = Math.min(1, themeK + dt / 1.2);
   for (const s of stars) { s.y -= s.z * 5 * dt; if (s.y < 0) { s.y = H; s.x = Math.random() * W; } }
   for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.97; p.vy *= 0.97; p.life -= dt; }
   parts = parts.filter(p => p.life > 0);
   for (const p of pops) p.life -= dt; pops = pops.filter(p => p.life > 0);
   stateT -= dt;
   const fire = fireK() || fireBuf > 0;
-  fireBuf = Math.max(0, fireBuf - dt); bombFlash = Math.max(0, bombFlash - dt);
-  if (state !== "play") bombReq = false;
+  fireBuf = Math.max(0, fireBuf - dt);
   if (state === "title") { if (fire && stateT < 0) startGame(); return; }
-  if (state === "over") { if (stateT < 0 && fire) { state = "title"; stateT = 0.4; } return; }
+  if (state === "over") { if (stateT < 0 && fire) { state = "title"; stateT = 0.4; setTheme(0, true); } return; }
   if (state === "card") { if (stateT <= 0) beginWave(); playerMove(dt); return; }
-  if (state === "clear") { playerMove(dt); if (stateT <= 0) { stage++; state = "card"; stateT = 2; sfx.stage(); } return; }
+  if (state === "clear") { playerMove(dt); if (stateT <= 0) { stage++; setTheme(stage - 1); state = "card"; stateT = 2; sfx.stage(); } return; }
 
   stageT += dt; playerMove(dt);
-  if (bombReq) { bombReq = false; if (P.alive && P.bombs > 0 && (segs.length || foes.length)) doBomb(); }
   if (P.alive && fire && fireCd <= 0 && pb.length < 3) { pb.push({ x: P.x, y: P.y - 6 }); shots++; fireCd = 0.17; fireBuf = 0; sfx.shoot(); }
   fireCd -= dt;
   if (!P.alive && lives <= 0 && stateT <= 0) { gameOver(); return; }
@@ -536,43 +563,37 @@ function txt(s, x, y, color = "#e9e7ff", size = 8, align = "left") {
   ctx.font = size + 'px "Press Start 2P", ui-monospace, monospace';
   ctx.textAlign = align; ctx.textBaseline = "top"; ctx.fillStyle = color; ctx.fillText(s, Math.round(x), Math.round(y));
 }
+// closed-caption text: a black box behind a centred message so it stays readable on every wave's water colour
+function cap(s, x, y, color, size = 8) {
+  const w = s.length * size + 8;
+  ctx.fillStyle = "rgba(0,0,0,.88)"; ctx.fillRect(Math.round(x - w / 2), Math.round(y) - 3, w, size + 6);
+  txt(s, x, y, color, size, "center");
+}
 const spr = (img, x, y) => ctx.drawImage(img, Math.round(x - img.width / 2), Math.round(y - img.height / 2));
 function drawBG() {
-  const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#04222a"); g.addColorStop(1, "#03100f");
+  const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, tcol("a")); g.addColorStop(1, tcol("b"));
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  for (const s of stars) { ctx.fillStyle = s.z === 3 ? "#5fbfb0" : s.z === 2 ? "#2f7f78" : "#1d4f4d"; ctx.fillRect(Math.round(s.x), Math.round(s.y), s.z === 3 ? 2 : 1, s.z === 3 ? 2 : 1); }
+  const bc = [0, 1, 2].map(i => mixc(THEMES[themeFrom].bub[i], THEMES[themeTo].bub[i], themeK));
+  for (const s of stars) { ctx.fillStyle = bc[s.z - 1]; ctx.fillRect(Math.round(s.x), Math.round(s.y), s.z === 3 ? 2 : 1, s.z === 3 ? 2 : 1); }
 }
 function drawHUD() {
   txt("1UP", 8, 4, "#ff6b5e"); txt(String(score).padStart(6, " "), 8, 14, "#fff");
   txt("HIGH", 104, 4, "#ff6b5e", 8, "center"); txt(String(hi), 104, 14, "#fff", 8, "center");
   const spare = Math.max(0, lives - (P.alive || state === "card" ? 1 : 0));
   for (let i = 0; i < Math.min(spare, 7); i++) ctx.drawImage(SP.ship, 6 + i * 14, H - 14);
-  txt("WAVE " + stage, W - 6, H - 12, chal ? "#ffc53d" : "#8a86c4", 8, "right");
-  // tappable bomb and pause buttons, top right
+  txt("WAVE " + stage, W - 6, H - 12, "#ffe08a", 8, "right");
+  // tappable pause button, top right
   if (state !== "title" && state !== "over") {
-    const ready = P.bombs > 0 && !chal;
-    ctx.strokeStyle = ready ? "#a8433b" : "#3a3560"; ctx.lineWidth = 1;
-    ctx.strokeRect(ZB.x + 0.5, ZB.y + 0.5, ZB.w - 1, ZB.h - 1);
-    ctx.fillStyle = ready ? "#ff5a4a" : "#4a4570";
-    ctx.fillRect(ZB.x + 6, ZB.y + 9, 9, 8); ctx.fillRect(ZB.x + 5, ZB.y + 10, 11, 6); ctx.fillRect(ZB.x + 7, ZB.y + 8, 7, 10);
-    ctx.fillStyle = ready ? "#ffc53d" : "#4a4570"; ctx.fillRect(ZB.x + 13, ZB.y + 5, 3, 3);
-    txt("x" + P.bombs, ZB.x + 24, ZB.y + 12, ready ? "#fff" : "#6a6595", 6, "center");
-    ctx.strokeStyle = "#3a3560"; ctx.strokeRect(ZP.x + 0.5, ZP.y + 0.5, ZP.w - 1, ZP.h - 1);
-    ctx.fillStyle = "#8a86c4";
+    ctx.strokeStyle = "#2f6f66"; ctx.strokeRect(ZP.x + 0.5, ZP.y + 0.5, ZP.w - 1, ZP.h - 1);
+    ctx.fillStyle = "#9fd8c8";
     if (paused) { ctx.beginPath(); ctx.moveTo(ZP.x + 9, ZP.y + 7); ctx.lineTo(ZP.x + 9, ZP.y + 19); ctx.lineTo(ZP.x + 19, ZP.y + 13); ctx.fill(); }
     else { ctx.fillRect(ZP.x + 8, ZP.y + 7, 3, 12); ctx.fillRect(ZP.x + 15, ZP.y + 7, 3, 12); }
-  }
-  // stored smart bombs
-  for (let i = 0; i < P.bombs; i++) {
-    const bx = 11 + i * 11, by = H - 21;
-    ctx.fillStyle = "#ff5a4a"; ctx.fillRect(bx - 3, by - 2, 7, 6); ctx.fillRect(bx - 2, by - 3, 5, 8); ctx.fillRect(bx - 4, by - 1, 9, 4);
-    ctx.fillStyle = "#ffc53d"; ctx.fillRect(bx + 2, by - 5, 2, 2);
   }
 }
 const goLabel = () => touchMode && !padActive ? "TOUCH TO PLAY" : "PUSH FIRE";
 // hint lines are drawn at 8px, the pixel font's native size (other sizes blur it), so each must stay under 28 characters
-const padHints = ["STICK/D-PAD MOVE  A FIRE", "X BOMB   START PAUSE", "SELECT/BACK MUSIC"];
-const touchHints = ["DRAG TO STEER - AUTO FIRE", "2ND FINGER = SMART BOMB"];
+const padHints = ["STICK/D-PAD MOVE", "A FIRE   START PAUSE", "SELECT/BACK MUSIC"];
+const touchHints = ["DRAG TO STEER - AUTO FIRE"];
 function drawGame() {
   for (let r = 4; r < ROWS; r++) for (let c = 0; c < COLS; c++) { const k = kelp[r * COLS + c]; if (k) drawKelp(c * C, r * C, k); }
   segs.forEach((s, i) => spr((s.ahead ? SP.body : SP.head)[(Math.floor(t * 8) + i) & 1], s.x + 4, s.y + 4));
@@ -581,7 +602,7 @@ function drawGame() {
   if (P.alive && !(P.inv > 0 && Math.floor(t * 14) % 2 === 0)) spr(SP.ship, P.x, P.y);
   for (const p of parts) { ctx.globalAlpha = Math.min(1, p.life * 2.5); ctx.fillStyle = p.c; ctx.fillRect(Math.round(p.x), Math.round(p.y), 2, 2); }
   ctx.globalAlpha = 1;
-  if (!paused) for (const p of pops) txt(p.s, p.x, p.y - (0.7 - Math.min(0.7, p.life)) * 10, "#fff", 8, "center");
+  if (!paused) for (const p of pops) { const py = p.y - (0.7 - Math.min(0.7, p.life)) * 10; if (p.s.length > 4) cap(p.s, p.x, py, "#fff"); else txt(p.s, p.x, py, "#fff", 8, "center"); }
 }
 function logo() {
   ctx.font = '16px "Press Start 2P", ui-monospace, monospace'; ctx.textAlign = "center"; ctx.textBaseline = "top";
@@ -609,22 +630,16 @@ function draw() {
     return;
   }
   drawGame();
-  if (bombFlash > 0) {
-    const k = bombFlash / 0.7;
-    ctx.globalAlpha = Math.min(0.9, k * 1.1); ctx.fillStyle = "#c8fff0"; ctx.fillRect(0, 0, W, H);
-    ctx.globalAlpha = 1; ctx.strokeStyle = "#3fd0c0"; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(P.x, P.y, (1 - k) * Math.hypot(W, H) * 0.9, 0, 6.283); ctx.stroke();
-  }
   drawHUD();
-  if (state === "card") { txt("WAVE " + stage, 112, 130 + oy, "#fff", 8, "center"); if (stateT < 1.4) txt("READY", 112, 146 + oy, "#3fd0c0", 8, "center"); }
-  if (state === "clear") txt("WAVE CLEARED", 112, 130 + oy, "#8dffb0", 8, "center");
+  if (state === "card") { cap("WAVE " + stage, 112, 130 + oy, "#fff"); if (stateT < 1.4) cap("READY", 112, 146 + oy, "#3fd0c0"); }
+  if (state === "clear") cap("WAVE CLEARED", 112, 130 + oy, "#8dffb0");
   if (state === "over") {
-    txt("GAME OVER", 112, 112 + oy, "#ff6b5e", 16, "center");
+    cap("GAME OVER", 112, 112 + oy, "#ff6b5e", 16);
     const ratio = shots ? Math.round(hitsN / shots * 100) : 0;
-    txt("SHOTS FIRED  " + shots, 112, 148 + oy, "#fff", 8, "center");
-    txt("TARGETS HIT  " + hitsN, 112, 162 + oy, "#fff", 8, "center");
-    txt("HIT RATIO  " + ratio + "%", 112, 176 + oy, "#ffc53d", 8, "center");
-    if (stateT < 0 && Math.floor(t * 2) % 2 === 0) txt(goLabel(), 112, 212 + oy, "#fff", 8, "center");
+    cap("SHOTS FIRED  " + shots, 112, 148 + oy, "#fff");
+    cap("TARGETS HIT  " + hitsN, 112, 162 + oy, "#fff");
+    cap("HIT RATIO  " + ratio + "%", 112, 176 + oy, "#ffc53d");
+    if (stateT < 0 && Math.floor(t * 2) % 2 === 0) cap(goLabel(), 112, 212 + oy, "#fff");
   }
   if (paused) {
     ctx.fillStyle = "rgba(3,16,15,.6)"; ctx.fillRect(0, 0, W, H);
@@ -642,8 +657,6 @@ function frame(now) {
   acc += Math.min(0.1, (now - last) / 1000); last = now;
   while (acc >= 1 / 60) { if (!paused) update(1 / 60); acc -= 1 / 60; }
   draw();
-  const bl = "BOMB " + P.bombs;
-  if (bombBtn.textContent !== bl) bombBtn.textContent = bl;
   requestAnimationFrame(frame);
 }
 

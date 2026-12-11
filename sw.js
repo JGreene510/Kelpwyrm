@@ -1,6 +1,6 @@
 // Kelpwyrm service worker: lets the game open offline once it has been loaded.
 // Bump VERSION when you publish changes so players get the new files.
-const VERSION = "kelpwyrm-v1";
+const VERSION = "kelpwyrm-v3";
 const CORE = [
   "./",
   "./index.html",
