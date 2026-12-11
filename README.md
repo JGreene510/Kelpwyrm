@@ -2,6 +2,8 @@
 
 An arcade shooter that runs entirely in the browser: a sea serpent winds down through a kelp forest and you are the last line of defence. No build step, no dependencies. Sister game to Deepwatch, same engine, different waters.
 
+## Play it here!  https://jgreene510.github.io/Kelpwyrm/
+
 ## How to play
 
 Shoot the wyrm. Each segment you hit turns into kelp, and the body splits in two, with the back half growing a new head. Kelp blocks the wyrm and makes it drop a row, so it reaches you faster as the field fills. Clear every segment to finish the wave; damaged kelp regrows between waves.
