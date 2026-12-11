@@ -148,16 +148,16 @@ const headA = ["..11", "1111", "1331", "1111", "1111", "2112", "1..1", "1..1"], 
 const crabA = ["1..1", ".111", "1131", "1111", "1111", ".1.1", "1..1", "1..1"], crabB = ["1..1", ".111", "1131", "1111", "1111", "1.1.", ".1.1", "1..1"];
 const eelA = ["..1", ".11", "131", "111", "1.1", "1.."], eelB = ["..1", ".11", "131", "111", ".11", "..1"];
 const shipH = ["...1", "..11", ".111", "1121", "1111", "11.1"];
-const SP = {
-  body: [build(bodyA, pal("#4fd37a", "#1f8f4a"), false), build(bodyB, pal("#4fd37a", "#1f8f4a"), false)],
-  head: [build(headA, pal("#9bf06a", "#2f9e4f", "#ffe45e"), false), build(headB, pal("#9bf06a", "#2f9e4f", "#ffe45e"), false)],
-  crab: [build(crabA, pal("#ff6b5e", "#9a2f3e", "#fff"), false), build(crabB, pal("#ff6b5e", "#9a2f3e", "#fff"), false)],
-  eel: [build(eelA, pal("#c07bff", "#7a3fc0", "#fff"), false), build(eelB, pal("#c07bff", "#7a3fc0", "#fff"), false)],
-  ship: build(shipH, pal("#e6fff5", "#3fd0ff", "#3fd0ff"), true)
-};
-const KC = ["", "#d99a3c", "#a8c93f", "#4fd37a", "#8dffb0"]; // kelp colour by hits left
+const SP = { ship: build(shipH, pal("#e6fff5", "#3fd0ff", "#3fd0ff"), true) };
+function retint() { // rebuild the creature sprites in the current theme's colours
+  const b = (h, p) => [build(h[0], p, false), build(h[1], p, false)];
+  SP.body = b([bodyA, bodyB], pal(TH.body, TH.bd));
+  SP.head = b([headA, headB], pal(TH.head, TH.hd));
+  SP.crab = b([crabA, crabB], pal(TH.crab, TH.cd, "#fff"));
+  SP.eel = b([eelA, eelB], pal(TH.eel, TH.ed, "#fff"));
+}
 function drawKelp(x, y, hp) {
-  ctx.fillStyle = KC[hp]; ctx.fillRect(x + 3, y, 2, 8);
+  ctx.fillStyle = TH.kelp[hp]; ctx.fillRect(x + 3, y, 2, 8);
   for (let k = 0; k < hp; k++) ctx.fillRect(k & 1 ? x + 5 : x + 1, y + 6 - k * 2, 3 - (k & 1) * 0, 2);
 }
 
@@ -405,23 +405,33 @@ const P = { x: 112, y: 262, alive: true, inv: 0, respawn: 0 };
 try { hi = +localStorage.getItem("kelpwyrm-hi") || 0; } catch (e) {}
 const mkStar = () => ({ x: Math.random() * W, y: Math.random() * H, z: 1 + Math.floor(Math.random() * 3), p: Math.random() * 6 });
 const stars = []; // drifting bubbles
-/* Each wave has its own water: background gradient (top, bottom) and bubble shades. The kelp stays
-   green and orange on every theme so the field is always readable. Themes crossfade over ~1.2s. */
-const THEMES = [
-  { a: "#04222a", b: "#03100f", bub: ["#1d4f4d", "#2f7f78", "#5fbfb0"] },  // teal deep
-  { a: "#1c1048", b: "#0a0620", bub: ["#2e2470", "#4b3da8", "#8a7bff"] },  // twilight indigo
-  { a: "#3d0f3f", b: "#16051a", bub: ["#5a1f5c", "#8a2f8c", "#d46bd8"] },  // magenta reef
-  { a: "#4a2a0c", b: "#1c0e05", bub: ["#6a4018", "#a8651f", "#ffb15e"] },  // amber dusk
-  { a: "#06306e", b: "#031226", bub: ["#124a96", "#2a76d4", "#7fc0ff"] },  // open ocean
-  { a: "#44101c", b: "#18050a", bub: ["#6e1c2c", "#a8324a", "#ff7a90"] },  // crimson abyss
-  { a: "#0f4452", b: "#06181f", bub: ["#1d6a7c", "#3fa0b8", "#a0ecff"] },  // glacier
-  { a: "#2c1052", b: "#10061f", bub: ["#4a2486", "#7a44c4", "#c49cff"] }   // violet trench
-];
-let themeFrom = 0, themeTo = 0, themeK = 1;
+/* Each wave is one colour family. A single hue generates the water, bubbles, kelp, the wyrm and
+   the other creatures, so the whole field changes together. Kelp stays mid-tone and the
+   creatures lighter so they never melt into it. Themes crossfade over ~1.2s. */
+const HUES = [150, 215, 310, 28, 265, 350, 188, 75]; // green, blue, magenta, amber, violet, red, cyan, lime
+function hsl(h, sat, l) {
+  h = ((h % 360) + 360) % 360; sat /= 100; l /= 100;
+  const k = n => (n + h / 30) % 12, a = sat * Math.min(l, 1 - l), f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return "#" + [f(0), f(8), f(4)].map(v => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
+}
+const paletteFor = h => ({
+  a: hsl(h, 55, 9), b: hsl(h, 50, 4), bub: [hsl(h, 40, 20), hsl(h, 45, 32), hsl(h, 50, 54)],
+  kelp: ["", hsl(h, 44, 29), hsl(h, 45, 35), hsl(h, 47, 41), hsl(h, 50, 47)],               // index = hits left; dimmer = more damaged
+  head: hsl(h, 80, 80), hd: hsl(h, 60, 40), body: hsl(h, 74, 69), bd: hsl(h, 58, 32),        // the wyrm
+  crab: hsl(h - 25, 85, 73), cd: hsl(h - 25, 60, 38), eel: hsl(h + 25, 80, 85), ed: hsl(h + 25, 55, 46) // nearby shades, so they read as one family but stay distinct
+});
+const PALS = HUES.map(paletteFor);
 const hx = h => [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16));
 const mixc = (a, b, k) => { const x = hx(a), y = hx(b); return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * k).toString(16).padStart(2, "0")).join(""); };
-function setTheme(i, instant) { themeFrom = instant ? i % THEMES.length : themeTo; themeTo = i % THEMES.length; themeK = instant ? 1 : 0; }
-const tcol = key => mixc(THEMES[themeFrom][key], THEMES[themeTo][key], themeK);
+function blendPal(p, q, k) {
+  const o = {};
+  for (const key in p) o[key] = Array.isArray(p[key]) ? p[key].map((c, i) => c ? mixc(c, q[key][i], k) : "") : mixc(p[key], q[key], k);
+  return o;
+}
+let themeFrom = 0, themeTo = 0, themeK = 1, TH = PALS[0];
+function applyTheme() { TH = blendPal(PALS[themeFrom], PALS[themeTo], themeK); retint(); }
+function setTheme(i, instant) { themeFrom = instant ? i % PALS.length : themeTo; themeTo = i % PALS.length; themeK = instant ? 1 : 0; applyTheme(); }
+retint();
 const cl = (v, a, b) => Math.max(a, Math.min(b, v));
 const zy0 = () => ZR * C + 4;
 function fitZone() { // called by layout() whenever the screen shape changes
@@ -486,7 +496,7 @@ function hurtPlayer() {
   P.respawn = 1.9; if (lives <= 0) stateT = 2.4;
 }
 function update(dt) {
-  t += dt; themeK = Math.min(1, themeK + dt / 1.2);
+  t += dt; if (themeK < 1) { themeK = Math.min(1, themeK + dt / 1.2); applyTheme(); }
   for (const s of stars) { s.y -= s.z * 5 * dt; if (s.y < 0) { s.y = H; s.x = Math.random() * W; } }
   for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.97; p.vy *= 0.97; p.life -= dt; }
   parts = parts.filter(p => p.life > 0);
@@ -571,10 +581,9 @@ function cap(s, x, y, color, size = 8) {
 }
 const spr = (img, x, y) => ctx.drawImage(img, Math.round(x - img.width / 2), Math.round(y - img.height / 2));
 function drawBG() {
-  const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, tcol("a")); g.addColorStop(1, tcol("b"));
+  const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, TH.a); g.addColorStop(1, TH.b);
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  const bc = [0, 1, 2].map(i => mixc(THEMES[themeFrom].bub[i], THEMES[themeTo].bub[i], themeK));
-  for (const s of stars) { ctx.fillStyle = bc[s.z - 1]; ctx.fillRect(Math.round(s.x), Math.round(s.y), s.z === 3 ? 2 : 1, s.z === 3 ? 2 : 1); }
+  for (const s of stars) { ctx.fillStyle = TH.bub[s.z - 1]; ctx.fillRect(Math.round(s.x), Math.round(s.y), s.z === 3 ? 2 : 1, s.z === 3 ? 2 : 1); }
 }
 function drawHUD() {
   txt("1UP", 8, 4, "#ff6b5e"); txt(String(score).padStart(6, " "), 8, 14, "#fff");
@@ -618,7 +627,7 @@ function draw() {
     logo();
     txt("HUNT THE WYRM IN THE KELP", 112, 85, "#7fb5a8", 8, "center");
     txt("SHOOT TO SCORE", 140, 108, "#7fb5a8", 8, "center");
-    [[SP.head, "HEAD  100", "#9bf06a"], [SP.body, "BODY   10", "#4fd37a"], [SP.crab, "CRAB  300", "#ff6b5e"], [SP.eel, "EEL   200", "#c07bff"]].forEach(([s, v, c], i) => {
+    [[SP.head, "HEAD  100", TH.head], [SP.body, "BODY   10", TH.body], [SP.crab, "CRAB  300", TH.crab], [SP.eel, "EEL   200", TH.eel]].forEach(([s, v, c], i) => {
       spr(s[Math.floor(t * 4) & 1], 56, 134 + i * 20); txt(v, 140, 130 + i * 20, c, 8, "center");
     });
     txt("KELP BLOCKS THE WYRM", 112, 214, "#7fb5a8", 8, "center"); txt("SHOTS SPLIT IT IN TWO", 112, 225, "#7fb5a8", 8, "center");
